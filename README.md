@@ -20,7 +20,7 @@ Requires Node.js and Xcode.
 
 ```bash
 npm install
-cp index.html www/ && npx cap sync ios
+mkdir -p www && cp -R index.html fonts www/ && npx cap sync ios
 npx cap open ios
 ```
 

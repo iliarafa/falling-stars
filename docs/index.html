@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Falling Stars — Legal</title>
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
   <style>
+    @font-face { font-family: "Press Start 2P"; src: url("../fonts/press-start-2p.woff2") format("woff2"); font-display: swap; }
+    p, li { font: 16px/1.5 system-ui, sans-serif; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       background: #000;
@@ -67,35 +68,18 @@
 <body>
 
 <h1>FALLING STARS</h1>
-<p class="updated">Last updated: February 20, 2026</p>
-
+<p class="updated">Last updated December 24, 2026</p>
 <h2>PRIVACY POLICY</h2>
-
-<h3>Data We Collect</h3>
-<p>Falling Stars collects minimal data. The only information stored is:</p>
-<ul>
-  <li>Wish text you voluntarily submit</li>
-  <li>Star count from your game session</li>
-  <li>Timestamp of submission</li>
-</ul>
-
-<h3>No Personal Information</h3>
-<p>We do not collect your name, email address, phone number, device identifier, IP address, or any other personally identifiable information. Wishes are submitted anonymously and cannot be traced back to any individual user.</p>
-
-<h3>How Data Is Used</h3>
-<p>Submitted wishes are displayed anonymously on the Global Wishlist, aggregated by theme. They are not sold, shared with third parties, or used for advertising.</p>
-
-<h3>Third-Party Services</h3>
-<p>Wish data is stored using Supabase, a cloud database provider. No analytics services, advertising frameworks, or tracking tools are integrated into the app.</p>
-
-<h3>Children's Privacy</h3>
-<p>We do not knowingly collect personal information from children. Since no personal data is collected from any user, the app does not distinguish between age groups.</p>
-
-<h3>Data Retention</h3>
-<p>Wishes are stored indefinitely to maintain the Global Wishlist. Since wishes are anonymous, deletion requests for specific entries cannot be verified or processed.</p>
-
-<h3>Changes to This Policy</h3>
-<p>Updates to this privacy policy will be reflected on this page with a revised date.</p>
+<h3>Playing the game</h3>
+<p>No account is required. The game saves your best score, star chart and tutorial status on your device. Clearing the app’s data or browser storage removes that progress.</p>
+<h3>Optional wishes</h3>
+<p>In version 1.1, the game matches the wish to a fixed list of themes on your device. Your words stay on the device. When you choose Share Themes, Supabase receives the matching themes, your star count and a random submission receipt to prevent double counting. Themes may reflect personal topics such as health or faith. You can tap Back instead of sharing.</p>
+<p>The public wishlist shows total stars per theme. The database stores totals and random receipts without tying a receipt to a theme or player. We keep those totals and receipts indefinitely. Once added to the totals, contributions cannot be individually retrieved or removed.</p>
+<h3>Earlier versions</h3>
+<p>Earlier releases sent wish text and star counts to the server. Individual entries, including timestamps, were accessible to game clients. Historical records are now restricted and retained privately. Older clients may still send text for classification, but the database no longer saves new wish text. Avoid entering personal information.</p>
+<h3>Services and privacy requests</h3>
+<p>Supabase processes wishlist requests. Vercel hosts the website. Network services may process technical information such as IP addresses in operational logs. The game has no ads, analytics SDKs or cross-app tracking. We do not sell wish data.</p>
+<p>For privacy or deletion questions about earlier submissions, use <a href="support.html">Support</a>. Do not post private wish text in a public issue. We may need to verify a request before acting on it. Updates to this policy will appear here.</p>
 
 <hr class="divider">
 
@@ -108,7 +92,7 @@
 <p>Falling Stars is provided as-is for personal entertainment. You may not reverse-engineer, modify, or redistribute the app.</p>
 
 <h3>User Content</h3>
-<p>Wishes you submit are public and anonymous. By submitting a wish, you grant us a perpetual, royalty-free license to display it within the app. Do not submit wishes containing personal information, hate speech, or illegal content.</p>
+<p>Sharing a wish contributes to public theme totals. Do not submit personal information or unlawful material.</p>
 
 <h3>Disclaimer</h3>
 <p>Falling Stars is provided without warranties of any kind. We are not liable for any damages arising from the use of the app.</p>
