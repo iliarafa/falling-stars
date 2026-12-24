@@ -1277,6 +1277,7 @@
       }
     }
 
+    const NIGHTFALL = 25;
     const LAUNCH = 44;
     const liftTicks = 84;
     const bestKey = 'fallingStars.best';
@@ -1305,7 +1306,7 @@
         lastStarSlow: false,
         spaceMode: false,
         spaceTransition: 0,
-        dawn: 0,
+        skyProgress: 0,
         impactTime: -30,
         impactX: 0,
         impactMiss: false,
@@ -1445,7 +1446,7 @@
     function update() {
       if (game.gameOver) return;
       game.time++;
-      if (!game.spaceMode) game.dawn = Math.min(game.caught, game.dawn+0.04);
+      if (!game.spaceMode) game.skyProgress = Math.min(game.caught, game.skyProgress+0.04);
       if (game.caught >= DEEP) {
         for (const d of game.dust) {
           d.x += d.vx;
@@ -1594,7 +1595,7 @@
             game.spaceMode = true;
             game.notice = 'FLY IN ANY DIRECTION';
             game.noticeUntil = game.time + 160;
-            game.dawn = LAUNCH;
+            game.skyProgress = LAUNCH;
             game.spaceTransition = liftTicks;
             switchMusic(spaceBuffer);
           }
@@ -1767,18 +1768,26 @@
     }
 
     // Keep the opening mostly black. A thin rim of light drops away at launch.
-    function drawHorizon() {
-      const progress = game.dawn / LAUNCH;
+    function drawHorizon(night) {
+      const progress = game.skyProgress / LAUNCH;
       const lift = game.spaceMode ? 1-game.spaceTransition/liftTicks : 0;
       const calm = reducedMotion.matches;
       off.save();
       off.globalAlpha = 1-ease(lift);
       if (!calm && lift) off.translate(0,Math.round(H*lift*lift));
       const floor = H-5;
-      const sky = off.createLinearGradient(0,H*0.52,0,floor);
-      sky.addColorStop(0,'#000000');
-      sky.addColorStop(0.75,'#050610');
-      sky.addColorStop(1,`rgb(${12+Math.round(progress*12)},${13+Math.round(progress*8)},${28+Math.round(progress*20)})`);
+      // The last warm light stays close to the horizon. At 25 catches the
+      // gradient matches the original night sky, including its pre-launch glow.
+      const tint = (dusk, dark) => 'rgb(' + dusk.map((v,i) =>
+        Math.round(v + (dark[i]-v)*night)).join(',') + ')';
+      const sky = off.createLinearGradient(0,0,0,floor);
+      const horizon = [12+12*progress,13+8*progress,28+20*progress];
+      sky.addColorStop(0, tint([3,4,14],[0,0,0]));
+      sky.addColorStop(0.52, tint([20,21,51],[0,0,0]));
+      sky.addColorStop(0.75, tint([55,39,77],[2,3,8]));
+      sky.addColorStop(0.88, tint([105,55,83],[5,6,16]));
+      sky.addColorStop(0.96, tint([157,80,79],horizon.map((v,i) => (2*v+[5,6,16][i])/3)));
+      sky.addColorStop(1, tint([185,110,82],horizon));
       off.fillStyle = sky;
       off.fillRect(0,0,W,floor);
 
@@ -1814,7 +1823,8 @@
       off.fillStyle = '#000';
       off.fillRect(0, 0, W, H);
 
-      if (game && (!game.spaceMode || game.spaceTransition)) drawHorizon();
+      const night = game ? ease(clamp01(game.skyProgress/NIGHTFALL)) : 1;
+      if (game && (!game.spaceMode || game.spaceTransition)) drawHorizon(night);
       if (game && game.hole) drawTunnel(game.hole);
       if (game && game.caught >= DEEP) drawNebula();
 
@@ -1830,7 +1840,7 @@
         }
         const twinkleSpeed = inSpace ? d.speed * 3 : d.speed;
         const alpha = 0.15 + 0.25 * Math.sin(t * twinkleSpeed + d.twinkle);
-        off.globalAlpha = Math.max(0, alpha);
+        off.globalAlpha = Math.max(0, alpha) * (inSpace ? 1 : 0.28 + 0.72*night);
         off.fillStyle = COL;
         off.fillRect(Math.floor(d.x), Math.floor(d.y), 1, 1);
       }
