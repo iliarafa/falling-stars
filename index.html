@@ -1004,7 +1004,7 @@
       off.globalAlpha = 1;
     }
 
-    function drawDeepSpace() {
+    function drawDeepSpace(reveal) {
       const g = game;
       const age = g.time-g.awake;
       const drift = g.nextSky ? ease(clamp01((age-40)/105)) : 0;
@@ -1018,13 +1018,14 @@
         const cx = g.atom.x + ((0.21+0.58*(index%2))*W-g.atom.x)*move;
         const cy = g.atom.y + ((0.28+0.28*Math.floor(index/2))*H-g.atom.y)*move;
         const radius = g.atom.radius*(1-move)+9*move;
-        off.globalAlpha = (1-0.83*scale)*(1-end);
+        off.globalAlpha = reveal*(1-0.83*scale)*(1-end);
         drawAtom(off,sky,fullMask(sky),cx,cy,radius,active ? g.phase : 0,
           atmospheres[index+1].ink,active ? g.lit : null);
       }
-      off.globalAlpha = 1;
+      off.globalAlpha = reveal;
       if (!g.nextSky) drawAtom(off,skies[g.skyIndex],g.mask,g.atom.x,g.atom.y,
         g.atom.radius,g.phase,atmospheres[g.skyIndex+1].ink,g.lit);
+      off.globalAlpha = 1;
       if (g.finale) {
         // Leave the galaxy on its own before drawing the stars into one point.
         off.fillStyle = '#000';
@@ -1096,6 +1097,10 @@
           context.fillRect(left,top+1,unit,unit-2);
         }
       }
+      // Targets are live from the first tick, ahead of the slower shell reveal.
+      if (lit && game.departing) {
+        context.globalAlpha = Math.max(baseAlpha, 0.4+0.6*ease(clamp01((game.time-game.levelStart)/20)));
+      }
       sky.electrons.forEach((electron,i) => {
         const [px,py] = electronPosition(sky,electron,x,y,radius,phase);
         const found = mask & (1 << i);
@@ -1123,6 +1128,7 @@
         context.fillStyle = found ? COL : '#070817';
         context.fillRect(px-1,py-1,3,3);
       });
+      context.globalAlpha = baseAlpha;
     }
 
     function openChart() {
@@ -1166,7 +1172,12 @@
       game.noticeUntil = game.time + 135;
     }
 
+    // Outgoing scenery is visual only. The old hazards stop colliding immediately.
+    const dissolveTicks = 108;
     function enterLevel(score) {
+      game.departing = score === HOLE
+        ? {planets:game.planets, comets:game.comets}
+        : {hole:game.hole};
       game.planets = [];
       game.debris = [];
       game.comets = [];
@@ -1277,7 +1288,7 @@
       const pixels = tunnel.data;
       const calm = reducedMotion.matches;
       const time = calm ? 0 : age / 60;
-      const fade = Math.min(1, age / 90) * (calm ? 0.55 : 1);
+      const fade = ease(clamp01(age / 100)) * (calm ? 0.55 : 1);
       const twist = 2.3 + 0.6*Math.sin(time*0.53);
       const top = HUD_Y + 18;
       for (let row = 0, i = 0; row < H; row++) {
@@ -1299,15 +1310,16 @@
             + ring**8 * (0.12 + beam*0.18) + 0.48*Math.exp(-Math.abs(r-9)*0.32));
           pixels[i++] = rgb[0]*light;
           pixels[i++] = rgb[1]*light;
-          pixels[i++] = 7 + rgb[2]*light;
+          pixels[i++] = 7*fade + rgb[2]*light;
           pixels[i++] = 255;
         }
       }
       off.putImageData(tunnel,0,0);
     }
 
-    function drawHole({x,y,age}) {
-      const size = Math.min(1, age / 100);
+    function drawHole({x,y,age}, scale = 1) {
+      const size = ease(clamp01(age / 100))*scale;
+      if (size < 0.02) return;
       const t = reducedMotion.matches ? 0 : age;
       // Slanted accretion disk with a dark center at the collision radius.
       for (let i = 0; i < 155; i++) {
@@ -1325,9 +1337,50 @@
       }
       for (let i = 0; i < 80; i++) {
         const angle = i*Math.PI/40;
-        off.fillStyle = age < 100 ? '#888' : COL;
+        off.fillStyle = age < 85 ? '#888' : COL;
         off.fillRect(x+Math.round(radius*Math.cos(angle)),y+Math.round(radius*Math.sin(angle)),1,1);
       }
+    }
+
+    function fadeBelt(scene, age) {
+      const fade = ease(clamp01(age/72));
+      if (fade === 1) return;
+      const pull = reducedMotion.matches ? 0 : fade*0.7;
+      const core = game.hole || {x:W/2,y:H*0.52};
+      off.globalAlpha = 1-fade;
+      function drift(body, sprite, palette, vx, vy) {
+        const dt = reducedMotion.matches ? 0 : age*(1-pull);
+        drawColorSprite(sprite, body.x+(core.x-body.x)*pull+vx*dt,
+          body.y+(core.y-body.y)*pull+vy*dt, palette);
+      }
+      for (const p of scene.planets) drift(p,p.sprite,p.palette,0,p.speed);
+      for (const c of scene.comets) drift(c,COMET_SPRITE,COMET_PALETTE,c.vx,c.vy);
+      off.globalAlpha = 1;
+    }
+
+    function dissolveTunnel(scene, age) {
+      // Reuse the final tunnel so we never compute two full skies per tick.
+      if (!scene.sky) {
+        scene.sky = document.createElement('canvas');
+        scene.sky.width = W;
+        scene.sky.height = H;
+        scene.sky.getContext('2d').putImageData(tunnel,0,0);
+      }
+      const h = scene.hole;
+      const fade = ease(clamp01(age/dissolveTicks));
+      const drift = reducedMotion.matches ? 0 : ease(clamp01(age/80));
+      const x = Math.round(h.x+(game.atom.x-h.x)*drift);
+      const y = Math.round(h.y+(game.atom.y-h.y)*drift);
+      off.save();
+      off.globalAlpha = 1-fade;
+      off.translate(x,y);
+      off.scale(1+drift,1+drift);
+      off.rotate(-0.18*drift);
+      off.drawImage(scene.sky,-h.x,-h.y);
+      off.restore();
+      off.globalAlpha = 1-ease(clamp01(age/70));
+      drawHole({x,y,age:h.age+age},1-drift);
+      off.globalAlpha = 1;
     }
 
     const NIGHTFALL = 25;
@@ -1373,6 +1426,7 @@
         finale: false,
         dust: [],
         hole: null,
+        departing: null,
         echoes: [],
         planets: [],
         planetTimer: 0,
@@ -1502,6 +1556,7 @@
     function update() {
       if (game.gameOver || game.paused) return;
       game.time++;
+      if (game.departing && game.time-game.levelStart >= dissolveTicks) game.departing = null;
       if (game.shield) game.shield--;
       if (!game.spaceMode) game.skyProgress = Math.min(game.caught, game.skyProgress+0.04);
       if (game.caught >= DEEP) {
@@ -1874,7 +1929,12 @@
       const night = game ? ease(clamp01(game.skyProgress/NIGHTFALL)) : 1;
       if (game && (!game.spaceMode || game.spaceTransition)) drawHorizon(night);
       if (game && game.hole) drawTunnel(game.hole);
-      if (game && game.caught >= DEEP) drawNebula();
+      const scene = game && game.departing;
+      const age = scene ? game.time-game.levelStart : 0;
+      if (game && game.caught >= DEEP) {
+        drawNebula();
+        if (scene && scene.hole && tunnel) dissolveTunnel(scene,age);
+      }
 
       // Background twinkling dots
       const t = Date.now() / 1000;
@@ -1900,11 +1960,12 @@
         return;
       }
 
+      if (scene && scene.planets) fadeBelt(scene,age);
       if (game.hole) {
         if (!reducedMotion.matches) {
           for (let i = 0; i < game.echoes.length-1; i += 3) {
             const echo = game.echoes[i];
-            off.globalAlpha = 0.18 + i*0.045;
+            off.globalAlpha = (0.18 + i*0.045)*ease(clamp01(game.hole.age/72));
             drawSprite(PLAYER_SPRITE, echo.x, echo.y, inkColors[(game.time + i*18) & 255]);
           }
           off.globalAlpha = 1;
@@ -1912,7 +1973,7 @@
         drawHole(game.hole);
       }
       if (game.caught >= DEEP) {
-        drawDeepSpace();
+        drawDeepSpace(scene ? ease(clamp01(age/60)) : 1);
         if (game.finale) {
           if (game.time < game.noticeUntil) drawText(game.notice, W/2-game.notice.length*2, HUD_Y+19, COL);
           ctx.imageSmoothingEnabled = false;
@@ -2002,7 +2063,9 @@
         drawText(target, W - 1 - target.length * 4, top + 9, COL_DIM);
       }
       if (game.time < game.noticeUntil) {
+        if (scene) off.globalAlpha = ease(clamp01(age/32));
         drawText(game.notice, W / 2 - game.notice.length * 2, top + 19, COL);
+        off.globalAlpha = 1;
       }
 
       // HUD - Stars (top left)
