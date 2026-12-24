@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no, maximum-scale=1.0">
-  <title>Star Catcher</title>
+  <title>Falling Stars</title>
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
   <style>
@@ -196,6 +196,43 @@
     }
     .lb-wish { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lb-stars { color: #666; white-space: nowrap; }
+    #game { touch-action: none; }
+    #overlay h1 { font-size: clamp(17px, 6vw, 26px); }
+    #overlay .controls-hint, #overlay .record {
+      font-size: clamp(9px, 2.6vw, 11px);
+      line-height: 2;
+      color: #aaa;
+      margin: 16px 0;
+    }
+    #overlay .record:empty { display: none; }
+    #overlay .skip-btn { color: #bbb; min-height: 44px; }
+    #guide {
+      margin: auto; padding: 28px 12px; width: min(92vw, 380px);
+      border: 1px solid #888; background: black; color: white; text-align: center;
+    }
+    #guide::backdrop { background: #000e; }
+    #guide p { font-size: clamp(9px, 2.6vw, 12px); line-height: 2; margin: 14px auto; }
+    #skyGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px 8px; }
+    #skyGrid div { color: #999; font-size: clamp(7px, 2.6vw, 9px); }
+    #skyGrid .found { color: white; }
+    #skyGrid canvas { display: block; width: min(27vw, 130px, 21vh); image-rendering: pixelated; margin: 0 auto 12px; }
+    #skyGrid div:not(.found) canvas { opacity: .82; }
+    #stepChart, #stepStats { max-height: 82vh; overflow-y: auto; }
+    #stepChart button { padding: 8px; }
+    #exitPractice { position: fixed; bottom: 0; right: 0; color: white; background: #000b; z-index: 6; }
+    @media (max-height: 480px) {
+
+      #overlay .controls-hint, #overlay .record, #overlay h1 { margin: 4px 0; }
+      #muteToggle { bottom: 2px; }
+    }
+    #stepFinal { position: absolute; inset: 0; background: black; justify-content: center; }
+    #revealWish {
+      color: white; background: transparent; border: 0; padding: 18px 0; cursor: pointer;
+      font: inherit; font-size: min(4vw, 17px); animation: reveal 2s ease-out;
+    }
+    #revealWish:focus:not(:focus-visible) { outline: none; }
+    @keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #revealWish { animation: none; } }
   </style>
 </head>
 <body>
@@ -206,18 +243,35 @@
       <div id="stepStart" class="overlay-step active">
         <h1>FALLING STARS</h1>
         <button id="startBtn" class="retro-btn">CATCH</button>
-        <p class="controls-hint">TOUCH TO MOVE</p>
+        <p class="record" id="homeBest"></p>
       </div>
       <div id="stepStats" class="overlay-step">
         <h1>END OF EVENT</h1>
         <div class="score-display" id="statsCaught"></div>
-        <button id="wishBtn" class="retro-btn">MAKE YOUR WISH</button>
-        <button id="skipBtn" class="skip-btn">SKIP</button>
+        <p class="record" id="summary"></p>
+        <button id="retryBtn" class="retro-btn">PLAY AGAIN</button>
+        <button id="wishBtn" class="skip-btn">MAKE YOUR WISH</button>
+        <button id="chartBtn" class="skip-btn">STAR CHART</button>
+        <button id="skipBtn" class="skip-btn">HOME</button>
+      </div>
+      <div id="stepChart" class="overlay-step">
+        <h1>STAR CHART</h1>
+        <div id="skyGrid"></div>
+        <p class="record">COLLECT IN DEEP SPACE AT 250<br>PRACTICE DOESN’T SAVE</p>
+        <div>
+          <button class="skip-btn" id="tryHole">BLACK HOLE</button>
+          <button class="skip-btn" id="tryDeep">DEEP SPACE</button>
+        </div>
+        <button class="skip-btn" id="chartHome">HOME</button>
+      </div>
+      <div id="stepFinal" class="overlay-step">
+        <button id="revealWish">WHAT DO YOU WISH FOR?</button>
       </div>
       <div id="stepWish" class="overlay-step">
         <h1>MAKE YOUR WISH</h1>
         <input type="text" id="wishInput" placeholder="TYPE YOUR WISH..." maxlength="100" autocomplete="off">
         <button id="submitWishBtn" class="retro-btn">SUBMIT WISH</button>
+        <button id="backToStats" class="skip-btn">BACK</button>
       </div>
       <div id="stepLeaderboard" class="overlay-step">
         <h1>GLOBAL WISHLIST</h1>
@@ -227,6 +281,12 @@
       </div>
     </div>
   </div>
+  <dialog id="guide" aria-label="How to play">
+    <p>CATCH 44 TO REACH SPACE</p>
+    <p>DRAG OR USE ARROW KEYS<br>5 IN A ROW RESTORES A LIFE</p>
+    <button class="retro-btn" id="beginBtn">PLAY</button>
+  </dialog>
+  <button class="skip-btn" id="exitPractice" hidden>EXIT PRACTICE</button>
   <button id="muteToggle">SOUND ON</button>
 
   <script>
@@ -236,10 +296,6 @@
     const startBtn = document.getElementById('startBtn');
 
     // Overlay steps
-    const stepStart = document.getElementById('stepStart');
-    const stepStats = document.getElementById('stepStats');
-    const stepWish = document.getElementById('stepWish');
-    const stepLeaderboard = document.getElementById('stepLeaderboard');
     const statsCaught = document.getElementById('statsCaught');
     const wishInput = document.getElementById('wishInput');
     const leaderboardList = document.getElementById('leaderboardList');
@@ -247,25 +303,18 @@
     // Pixel scale: render at low-res, scale up with nearest-neighbor
     const SCALE = 4;
     const DPR = window.devicePixelRatio || 1;
-    const W = Math.floor(Math.min(480, window.innerWidth) / SCALE);
-    const H = Math.floor(Math.min(700, window.innerHeight) / SCALE);
-
-    // Compute CSS display size (maintain aspect ratio, fill viewport)
-    const aspect = W / H;
-    let cssW, cssH;
-    if (window.innerWidth / window.innerHeight > aspect) {
-      cssH = window.innerHeight;
-      cssW = Math.floor(cssH * aspect);
-    } else {
-      cssW = window.innerWidth;
-      cssH = Math.floor(cssW / aspect);
+    const mobileFrame = window.matchMedia('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function fieldSize() {
+      if (mobileFrame) {
+        return [Math.floor(Math.min(480, innerWidth)/SCALE), Math.floor(Math.min(700, innerHeight)/SCALE)];
+      }
+      const height = 175;
+      const aspect = Math.min(16/9, innerWidth / Math.max(1, innerHeight));
+      return [Math.max(80, Math.round(height*aspect)), height];
     }
-
-    // Canvas backing store matches device pixels — no CSS upscaling needed
-    canvas.width = Math.round(cssW * DPR);
-    canvas.height = Math.round(cssH * DPR);
-    canvas.style.width = cssW + 'px';
-    canvas.style.height = cssH + 'px';
+    let [W,H] = fieldSize();
 
     // Safe-area offset for HUD (avoids status bar on iPad/notch devices)
     const satEl = document.createElement('div');
@@ -285,7 +334,19 @@
     const isIPad = /iPad/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const effectiveSafe = (safeTopPx > 0 || !isCapacitor) ? safeTopPx : 20;
-    const HUD_Y = Math.ceil(effectiveSafe * H / cssH);
+    let HUD_Y;
+    function fitCanvas() {
+      const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+      const width = Math.floor(W * scale);
+      const height = Math.floor(H * scale);
+      canvas.width = Math.round(width * DPR);
+      canvas.height = Math.round(height * DPR);
+      canvas.style.width = width + 'px';
+      canvas.style.height = height + 'px';
+      HUD_Y = Math.ceil(effectiveSafe * H / height);
+    }
+    fitCanvas();
+    window.addEventListener('resize', fitCanvas);
 
     // Low-res offscreen canvas
     const offCanvas = document.createElement('canvas');
@@ -474,19 +535,25 @@
     window.addEventListener('keydown', e => { keys[e.key] = true; });
     window.addEventListener('keyup', e => { keys[e.key] = false; });
 
-    canvas.addEventListener('touchstart', e => {
-      e.preventDefault();
+    function steer(e) {
       const rect = canvas.getBoundingClientRect();
-      touchX = (e.touches[0].clientX - rect.left) / rect.width * W;
-      touchY = (e.touches[0].clientY - rect.top) / rect.height * H;
+      touchX = (e.clientX - rect.left) / rect.width * W;
+      touchY = (e.clientY - rect.top) / rect.height * H;
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      steer(e);
     });
-    canvas.addEventListener('touchmove', e => {
-      e.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      touchX = (e.touches[0].clientX - rect.left) / rect.width * W;
-      touchY = (e.touches[0].clientY - rect.top) / rect.height * H;
+    canvas.addEventListener('pointermove', e => {
+      if (canvas.hasPointerCapture(e.pointerId)) steer(e);
     });
-    canvas.addEventListener('touchend', () => { touchX = null; touchY = null; });
+    function releasePointer() { touchX = touchY = null; }
+    canvas.addEventListener('lostpointercapture', releasePointer);
+    window.addEventListener('blur', () => {
+      releasePointer();
+      for (const key in keys) delete keys[key];
+    });
 
     // Pixel art sprites
 
@@ -669,12 +736,29 @@
     }
 
     // Background dots (single pixels)
-    const bgDots = Array.from({ length: 30 }, () => ({
-      x: Math.floor(Math.random() * W),
-      y: Math.floor(Math.random() * H),
-      twinkle: Math.random() * Math.PI * 2,
-      speed: Math.random() * 2 + 1,
-    }));
+    function makeDots() {
+      return Array.from({ length: Math.max(30, Math.round(W/4)) }, () => ({
+        x: Math.floor(Math.random() * W),
+        y: Math.floor(Math.random() * H),
+        twinkle: Math.random() * Math.PI * 2,
+        speed: Math.random() * 2 + 1,
+      }));
+    }
+    let bgDots = makeDots();
+
+    // During play only the display scales. Rebuild the world between runs.
+    function prepareField() {
+      if (mobileFrame) return;
+      const [width,height] = fieldSize();
+      if (W === width && H === height) return;
+      W = width;
+      H = height;
+      offCanvas.width = W;
+      offCanvas.height = H;
+      tunnel = clouds = null;
+      bgDots = makeDots();
+      fitCanvas();
+    }
 
     // Particle system (single pixels)
     class Particle {
@@ -736,12 +820,481 @@
       }
     }
 
+    const HOLE = 150, DEEP = 250;
+    // Stylized neutral atoms. The two rings represent electron shells.
+    const skies = [
+      { name: 'HYDROGEN',  mass: 1,  shells: [1] },
+      { name: 'HELIUM',    mass: 4,  shells: [2] },
+      { name: 'LITHIUM',   mass: 7,  shells: [2,1] },
+      { name: 'BERYLLIUM', mass: 9,  shells: [2,2] },
+      { name: 'BORON',     mass: 11, shells: [2,3] },
+      { name: 'CARBON',    mass: 12, shells: [2,4] },
+    ];
+    const turn = 2*Math.PI;
+    for (const sky of skies) {
+      sky.electrons = sky.shells.flatMap((count, shell) =>
+        Array.from({length: count}, (_,i) => ({
+          shell, angle: turn*i/count + (shell ? -Math.PI/2 : -Math.PI/4)
+        })));
+    }
+    const chartKey = 'fallingStars.atoms.v1';
+    const fullMask = sky => (1 << sky.electrons.length) - 1;
+    let saved = [];
+    try {
+      saved = JSON.parse(localStorage.getItem(chartKey));
+      if (!Array.isArray(saved)) {
+        const letters = JSON.parse(localStorage.getItem('fallingStars.elements.v1'));
+        const old = letters || JSON.parse(localStorage.getItem('fallingStars.chart.v1')) || [];
+        const sizes = letters ? [6,12,7,14,8,8] : [7,6,7,8,6,8];
+        saved = sizes.map((count,i) => {
+          const bits = (old[i] & ((1 << count)-1)).toString(2).replace(/0/g,'').length;
+          const size = skies[i].electrons.length;
+          const credit = bits === count ? size : Math.min(size-1, Math.round(bits*size/count));
+          return (1 << credit)-1;
+        });
+      }
+    } catch { saved = []; }
+    const chart = skies.map((sky, i) => Number.isInteger(saved[i]) ? saved[i] & fullMask(sky) : 0);
+    const completed = () => skies.filter((sky, i) => chart[i] === fullMask(sky)).length;
+    const chartBtn = document.getElementById('chartBtn');
+    function refreshChart() {
+      chartBtn.textContent = `STAR CHART  ${completed()}/${skies.length}`;
+    }
+    refreshChart();
+
+    // Each discovery changes the sky behind the next pattern.
+    const atmospheres = [
+      { rgb: [76,59,152], ink: '#b7b0ff' },
+      { rgb: [221,143,55], ink: '#ffdc92' },
+      { rgb: [22,185,121], ink: '#84ffd9' },
+      { rgb: [23,109,221], ink: '#89deff' },
+      { rgb: [163,177,211], ink: '#fffaff' },
+      { rgb: [154,56,220], ink: '#e8b2ff' },
+      { rgb: [138,118,216], ink: '#fff7d9' },
+    ];
+    const clamp01 = n => Math.max(0, Math.min(1,n));
+    const ease = n => n*n*(3-2*n);
+    const finaleTicks = 430;
+    let clouds;
+
+    function drawNebula() {
+      const g = game;
+      const t = reducedMotion.matches ? 0 : (g.time-g.levelStart)/60;
+      const stage = g.skyIndex + (g.nextSky ? 1 : 0);
+      const blend = g.nextSky ? ease(clamp01((g.time-g.awake)/90)) : 1;
+      const tint = atmospheres[stage].rgb.map((v,i) =>
+        v*blend + atmospheres[Math.max(0,stage-1)].rgb[i]*(1-blend));
+      const glow = g.nextSky && !reducedMotion.matches
+        ? Math.sin(Math.PI*clamp01((g.time-g.awake)/95)) : 0;
+      if (!clouds) clouds = off.createImageData(W,H);
+      const data = clouds.data;
+      for (let y = 0, k = 0; y < H; y++) {
+        const v = y/H;
+        const fade = clamp01((y-HUD_Y-12)/20);
+        const bend = 0.14*Math.sin(v*6+t*0.19);
+        for (let x = 0; x < W; x++) {
+          const u = x/W;
+          const warp = Math.sin(8*u+5*v+t*0.21) + 0.4*Math.sin(15*v-12*u-t*0.17);
+          const a = v-0.26-0.48*u-bend + 0.08*warp;
+          const b = u-0.8+0.68*v + 0.12*Math.sin(7*v+t*0.16);
+          const mist = 0.56 + 0.24*Math.sin(33*a+t*0.22+warp)
+            + 0.14*Math.cos(47*b+warp) + 0.06*Math.sin(91*a-25*b);
+          const light = fade * (0.46*mist/(1+76*a*a) + 0.18/(1+116*b*b) + glow*0.19);
+          const veil = fade * (1-mist)/(1+48*(b+0.16)**2);
+          data[k++] = 2 + tint[0]*light + 9*veil;
+          data[k++] = 3 + tint[1]*light + 56*veil;
+          data[k++] = 10 + tint[2]*light + 66*veil;
+          data[k++] = 255;
+        }
+      }
+      off.putImageData(clouds,0,0);
+      off.fillStyle = atmospheres[stage].ink;
+      if (stage === 2 || stage === 3) {
+        // Vertical aurora curtains give way to long horizontal waves.
+        for (let x = 0; x < W; x++) {
+          const u = x/W;
+          for (let j = 0; j < 12; j++) {
+            const y = stage === 2
+              ? H*(0.4+0.13*Math.sin(5*u+t*0.5)+0.04*Math.sin(14*u-t*0.3))-j*3
+              : H*(0.62+0.09*Math.sin(6*u+t*0.6+j*0.15)+0.05*Math.cos(10*u-t*0.45))+j*2;
+            off.globalAlpha = blend*(1-j/12)*(stage === 2 ? 0.08+0.07*Math.sin(x*1.4) : 0.1);
+            off.fillRect(x,Math.round(y),1,stage === 2 ? 3 : 1);
+          }
+        }
+      } else if (stage === 4) {
+        for (let i = 0; i < 7; i++) {
+          const x = (i*43+6*Math.sin(t*0.4+i)+W)%W;
+          const y = (i*61+t*3)%(H+32)-16;
+          for (let j = -10; j <= 10; j++) {
+            const width = Math.floor(3*(1-Math.abs(j)/11));
+            off.globalAlpha = blend*0.18*(1-Math.abs(j)/12);
+            off.fillRect(Math.round(x+j*0.45+0.025*j*j),Math.round(y+j),1,1);
+            for (let side of [-1,1]) {
+              if (j%2) off.fillRect(Math.round(x+j*0.45+0.025*j*j),Math.round(y+j-1),side*width,1);
+            }
+          }
+        }
+      } else if (stage === 5) {
+        for (let i = 0; i < 4; i++) {
+          const r = (i*0.25+t*0.09)%1;
+          off.globalAlpha = blend*0.25*Math.sin(r*Math.PI);
+          for (let j = 0; j < 240; j++) {
+            const angle = j*Math.PI/120;
+            off.fillRect(Math.round(W/2+W*r*Math.cos(angle)),Math.round(H/2+W*r*Math.sin(angle)),1,1);
+          }
+        }
+      } else if (stage === 6) {
+        for (let i = 0; i < 460; i++) {
+          const r = (i%115)/115;
+          const angle = r*6 + i%2*Math.PI + 0.33*Math.sin(i*79) - t*0.26;
+          const diameter = Math.min(W,H);
+          const dx = Math.cos(angle)*r*diameter*0.39;
+          const dy = Math.sin(angle)*r*diameter*0.18 - dx*0.36;
+          off.globalAlpha = blend*(0.75-0.65*r);
+          off.fillStyle = i%4 ? '#a9aaff' : '#ffda99';
+          off.fillRect(Math.round(W/2+dx),Math.round(H/2+dy),1,1);
+        }
+      }
+      off.globalAlpha = 1;
+    }
+
+    function drawDeepSpace() {
+      const g = game;
+      const age = g.time-g.awake;
+      const drift = g.nextSky ? ease(clamp01((age-40)/105)) : 0;
+      const calm = reducedMotion.matches;
+      const end = g.finale ? ease(clamp01((age-175)/170)) : 0;
+      for (const index of g.discovered) {
+        const sky = skies[index];
+        const active = index === g.skyIndex;
+        const scale = active ? drift : 1;
+        const move = calm ? Math.round(scale) : scale;
+        const cx = g.atom.x + ((0.21+0.58*(index%2))*W-g.atom.x)*move;
+        const cy = g.atom.y + ((0.28+0.28*Math.floor(index/2))*H-g.atom.y)*move;
+        const radius = g.atom.radius*(1-move)+9*move;
+        off.globalAlpha = (1-0.83*scale)*(1-end);
+        drawAtom(off,sky,fullMask(sky),cx,cy,radius,active ? g.phase : 0,
+          atmospheres[index+1].ink,active ? g.lit : null);
+      }
+      off.globalAlpha = 1;
+      if (!g.nextSky) drawAtom(off,skies[g.skyIndex],g.mask,g.atom.x,g.atom.y,
+        g.atom.radius,g.phase,atmospheres[g.skyIndex+1].ink,g.lit);
+      if (g.finale) {
+        // Leave the galaxy on its own before drawing the stars into one point.
+        off.fillStyle = '#000';
+        off.globalAlpha = end;
+        off.fillRect(0,0,W,H);
+        off.globalAlpha = 1;
+        if (age > 145) {
+          const visibility = clamp01((age-145)/40)*clamp01((400-age)/60);
+          off.fillStyle = '#fff9df';
+          for (let i = 0; i < 100; i++) {
+            const angle = i*2.4 + (calm ? 0 : end*1.6);
+            const radius = (calm ? 0 : 1-end)*(0.13+(i*17%83)/100);
+            off.globalAlpha = visibility*(0.45+0.55*(i%3)/2);
+            off.fillRect(Math.round(W/2+Math.cos(angle)*W*radius*0.7),
+              Math.round(H/2+Math.sin(angle)*H*radius*0.7),1,1);
+            if (calm) break;
+          }
+          off.globalAlpha = 1;
+        }
+      }
+      for (const dust of g.dust) {
+        off.globalAlpha = dust.life*0.8;
+        off.fillStyle = dust.color;
+        off.fillRect(Math.round(dust.x),Math.round(dust.y),1,1);
+      }
+      off.globalAlpha = 1;
+    }
+
+    // Rendering and collision checks use identical electron positions.
+    function electronPosition(sky, electron, x, y, radius, phase) {
+      const r = electron.shell === sky.shells.length-1 ? radius : radius*0.56;
+      const angle = electron.angle + (electron.shell ? -phase*0.72 : phase);
+      return [Math.round(x+r*Math.cos(angle)), Math.round(y+r*Math.sin(angle))];
+    }
+
+    function drawAtom(context, sky, mask, x, y, radius, phase, ink, lit = null) {
+      const compact = radius < 14;
+      const baseAlpha = context.globalAlpha;
+      sky.shells.forEach((count, shell) => {
+        const r = shell === sky.shells.length-1 ? radius : radius*0.56;
+        const first = shell ? sky.shells[0] : 0;
+        const shellMask = ((1 << count)-1) << first;
+        const filled = (mask & shellMask) === shellMask;
+        const steps = Math.ceil(turn*r*1.5);
+        context.fillStyle = filled ? ink : '#9999b7';
+        context.globalAlpha = baseAlpha*(filled ? 0.72 : 0.43);
+        for (let i=0; i<steps; i++) {
+          const angle = turn*i/steps;
+          context.fillRect(Math.round(x+r*Math.cos(angle)),Math.round(y+r*Math.sin(angle)),1,1);
+        }
+        context.globalAlpha = baseAlpha;
+      });
+
+      // Pack protons and neutrons in concentric groups, with contrasting tones.
+      const protons = sky.electrons.length;
+      const unit = compact ? 1 : radius < 27 ? 2 : radius < 43 ? 3 : 4;
+      const inner = sky.mass === 1 ? 1 : sky.mass <= 4 ? 0 : sky.mass <= 7 ? 1 : sky.mass-8;
+      for (let i=0; i<sky.mass; i++) {
+        const center = i < inner;
+        const angle = center ? turn*i/inner : turn*(i-inner)/(sky.mass-inner)+Math.PI/4;
+        const r = center ? (inner === 1 ? 0 : 0.72) : sky.mass <= 4 ? 0.8 : sky.mass <= 7 ? 1.2 : 1.9;
+        const px = Math.round(x+unit*r*Math.cos(angle));
+        const py = Math.round(y+unit*r*Math.sin(angle));
+        context.fillStyle = i%2 === 0 && i/2 < protons ? '#ffb77c' : '#abcaff';
+        const left = px-Math.floor(unit/2), top = py-Math.floor(unit/2);
+        if (unit <= 2) context.fillRect(left,top,unit,unit);
+        else {
+          context.fillRect(left+1,top,unit-2,unit);
+          context.fillRect(left,top+1,unit,unit-2);
+        }
+      }
+      sky.electrons.forEach((electron,i) => {
+        const [px,py] = electronPosition(sky,electron,x,y,radius,phase);
+        const found = mask & (1 << i);
+        if (lit && found && !reducedMotion.matches) {
+          const age = game.time-lit[i];
+          if (age < 42) {
+            context.fillStyle = ink;
+            context.globalAlpha = baseAlpha*(1-age/42);
+            for (const direction of [-1,1]) {
+              const pulse = {...electron, angle: electron.angle+direction*Math.PI*age/42};
+              const [a,b] = electronPosition(sky,pulse,x,y,radius,phase);
+              context.fillRect(a-1,b-1,3,3);
+            }
+            context.globalAlpha = baseAlpha;
+          }
+        }
+        context.fillStyle = found ? ink : COL;
+        if (compact) {
+          context.fillRect(px-1,py-1,2,2);
+          return;
+        }
+        const size = radius >= 27 ? 3 : 2;
+        context.fillRect(px-size+1,py-size,2*size-1,2*size+1);
+        context.fillRect(px-size,py-size+1,2*size+1,2*size-1);
+        context.fillStyle = found ? COL : '#070817';
+        context.fillRect(px-1,py-1,3,3);
+      });
+    }
+
+    function openChart() {
+      showStep('stepChart');
+      const grid = document.getElementById('skyGrid');
+      grid.replaceChildren();
+      skies.forEach((sky, i) => {
+        const tile = document.createElement('div');
+        const image = document.createElement('canvas');
+        image.width = 64;
+        image.height = 48;
+        const done = chart[i] === fullMask(sky);
+        tile.classList.toggle('found', done);
+        drawAtom(image.getContext('2d'), sky, chart[i], 32,24,20,0,atmospheres[i+1].ink);
+        image.setAttribute('aria-label', sky.name + ', electrons per shell ' + sky.shells.join(', '));
+        tile.append(image, sky.name);
+        grid.append(tile);
+      });
+    }
+
+    function beginSky() {
+      const i = skies.findIndex((sky, index) => game.collection[index] !== fullMask(sky));
+      game.skyIndex = i < 0 ? game.rounds % skies.length : i;
+      game.mask = i < 0 ? 0 : game.collection[i];
+      game.lit = skies[game.skyIndex].electrons.map(() => -Infinity);
+      const margin = HUD_Y + 30;
+      // Keep the outer shell clear of the starting position.
+      const height = H-margin-25;
+      game.atom = { x: W/2, y: margin+height/2, radius: Math.min(W-16,height)/2 };
+      game.phase = 0;
+      positionElectrons();
+    }
+
+    function positionElectrons() {
+      const sky = skies[game.skyIndex], {x,y,radius} = game.atom;
+      game.nodes = sky.electrons.map(e => electronPosition(sky,e,x,y,radius,game.phase));
+    }
+
+    function announce(text) {
+      game.notice = text;
+      game.noticeUntil = game.time + 135;
+    }
+
+    function enterLevel(score) {
+      game.planets = [];
+      game.debris = [];
+      game.comets = [];
+      game.cometTrailParticles = [];
+      game.cometTimer = 0;
+      game.cometInterval = 180;
+      game.levelStart = game.time;
+      if (score === HOLE) {
+        announce('AVOID THE CORE');
+      } else {
+        game.hole = null;
+        // A complete chart stays on display while replays start a new cycle.
+        if (game.practice || completed() === skies.length) game.collection = skies.map(() => 0);
+        game.discovered = skies.map((sky,i) => i).filter(i => game.collection[i] === fullMask(skies[i]));
+        game.rounds = game.discovered.length;
+        beginSky();
+        announce('CATCH ELECTRONS');
+      }
+    }
+
+    function updateSky(p) {
+      if (game.nextSky) {
+        if (game.time < game.nextSky) return;
+        game.nextSky = 0;
+        beginSky();
+      }
+      const sky = skies[game.skyIndex];
+      if (!reducedMotion.matches) game.phase += 0.006;
+      positionElectrons();
+      game.nodes.forEach(([x,y], i) => {
+        const bit = 1 << i;
+        if (game.mask & bit || Math.hypot(p.x+5-x, p.y+6-y) > 7) return;
+        game.mask |= bit;
+        game.lit[i] = game.time;
+        game.collection[game.skyIndex] |= bit;
+        if (game.collection === chart) {
+          try { localStorage.setItem(chartKey, JSON.stringify(chart)); } catch {}
+          refreshChart();
+        }
+        for (let j = 0; j < 8; j++) game.particles.push(new Particle(x,y));
+        if (game.mask === fullMask(sky)) {
+          game.rounds++;
+          if (game.missed) game.missed--;
+          game.discovered.push(game.skyIndex);
+          game.awake = game.time;
+          game.finale = game.rounds === skies.length;
+          game.nextSky = game.time + (game.finale ? finaleTicks : 150);
+          announce(sky.name + ' COMPLETE');
+        }
+      });
+    }
+
+    function updateHole(p) {
+      const age = game.time - game.levelStart;
+      const x = Math.round(W * (0.5 + 0.21 * Math.sin(age / 105)));
+      const y = Math.round(H * (0.52 + 0.16 * Math.sin(age / 78)));
+      game.hole = { x, y, age };
+      game.echoes.push({x:p.x, y:p.y});
+      if (game.echoes.length > 13) game.echoes.shift();
+      if (age < 100) return;
+      const dx = x - p.x - 5, dy = y - p.y - 6;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 9) {
+        game.missed++;
+        game.streak = 0;
+        game.gameOver = game.missed >= game.maxMissed;
+        for (let j = 0; j < 14; j++) game.particles.push(new Particle(x,y));
+        // Eject to the far edge so the core can't drain successive lives.
+        p.x = x > W / 2 ? 3 : W - p.w - 3;
+        p.y = H - p.h - 5;
+        return;
+      }
+      const pull = Math.max(0, 1 - distance / 46) * 1.25;
+      p.x += dx / distance * pull;
+      p.y += dy / distance * pull;
+      for (const star of game.stars) {
+        const offset = x - star.x - 2;
+        const radius = Math.hypot(offset, y - star.y - 2);
+        if (radius < 7) star.y = H + 10;
+        else if (radius < 40) star.x += offset * 0.024 * (1 - radius / 40);
+      }
+    }
+
+    // Render at the game's native pixel resolution. Keep the bright bands
+    // below the luminance of the white stars and the dangerous inner rim.
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const spectrum = [
+      [255,31,144], [169,45,255], [62,70,255], [0,231,255],
+      [28,255,180], [255,169,38], [255,58,89]
+    ];
+    const inks = Array.from({length: 256}, (_, i) => {
+      const phase = i * spectrum.length / 256;
+      const a = Math.floor(phase), b = (a+1) % spectrum.length;
+      return spectrum[a].map((c, k) => c + (spectrum[b][k]-c)*(phase-a));
+    });
+    const inkColors = inks.map(rgb => 'rgb(' + rgb.map(Math.round).join(',') + ')');
+    let tunnel;
+
+    function drawTunnel({x,y,age}) {
+      if (!tunnel) tunnel = off.createImageData(W,H);
+      const pixels = tunnel.data;
+      const calm = reducedMotion.matches;
+      const time = calm ? 0 : age / 60;
+      const fade = Math.min(1, age / 90) * (calm ? 0.55 : 1);
+      const twist = 2.3 + 0.6*Math.sin(time*0.53);
+      const top = HUD_Y + 18;
+      for (let row = 0, i = 0; row < H; row++) {
+        const dy = row-y;
+        const brightness = fade * Math.min(1, Math.max(0.08, (row-top)/12));
+        for (let col = 0; col < W; col++) {
+          const dx = col-x;
+          const r = Math.sqrt(dx*dx + dy*dy);
+          const depth = Math.log(1 + r*0.09);
+          const angle = Math.atan2(dy,dx);
+          // Six twisting arms and ripples flowing inward at different rates.
+          const wave = Math.sin(3*angle + depth*4 - time*0.75);
+          const arm = 0.5 + 0.5*Math.cos(6*angle - twist*depth*3 + time + wave);
+          const ring = 0.5 + 0.5*Math.cos(20*depth + time*3 + wave*1.8);
+          const hue = 128 + 68*Math.sin(2*angle - depth*3 + time*0.42) + depth*52 + time*12;
+          const rgb = inks[Math.floor(hue) & 255];
+          const beam = arm*arm*arm;
+          const light = brightness * (0.026 + beam*(0.19 + ring*0.17)
+            + ring**8 * (0.12 + beam*0.18) + 0.48*Math.exp(-Math.abs(r-9)*0.32));
+          pixels[i++] = rgb[0]*light;
+          pixels[i++] = rgb[1]*light;
+          pixels[i++] = 7 + rgb[2]*light;
+          pixels[i++] = 255;
+        }
+      }
+      off.putImageData(tunnel,0,0);
+    }
+
+    function drawHole({x,y,age}) {
+      const size = Math.min(1, age / 100);
+      const t = reducedMotion.matches ? 0 : age;
+      // Slanted accretion disk with a dark center at the collision radius.
+      for (let i = 0; i < 155; i++) {
+        const angle = i*2.4 + t*0.023;
+        const r = (10 + (i*17 % 27)*0.54)*size;
+        const dx = Math.cos(angle)*r;
+        off.fillStyle = inkColors[(i + Math.floor(t*0.7)) & 255];
+        off.fillRect(Math.round(x+dx), Math.round(y+Math.sin(angle)*r*0.24-dx*0.32),1,1);
+      }
+      const radius = Math.round(8*size);
+      off.fillStyle = '#000';
+      for (let row = -radius; row <= radius; row++) {
+        const half = Math.round(Math.sqrt(radius*radius-row*row));
+        off.fillRect(x-half,y+row,half*2+1,1);
+      }
+      for (let i = 0; i < 80; i++) {
+        const angle = i*Math.PI/40;
+        off.fillStyle = age < 100 ? '#888' : COL;
+        off.fillRect(x+Math.round(radius*Math.cos(angle)),y+Math.round(radius*Math.sin(angle)),1,1);
+      }
+    }
+
+    const LAUNCH = 44;
+    const liftTicks = 84;
+    const bestKey = 'fallingStars.best';
+    let best = 0;
+    try { best = Number(localStorage.getItem(bestKey)) || 0; } catch {}
+    const homeBest = document.getElementById('homeBest');
+    if (best) homeBest.textContent = `BEST ${best}`;
+
     function initGame() {
       return {
-        player: { x: Math.floor(W / 2) - 5, y: H - 17, w: 11, h: 12, speed: 2.0, dir: 0 },
+        player: { x: Math.floor(W / 2) - 5, y: H - 17, w: 11, h: 12, speed: 2, speedX: 2 * Math.sqrt(Math.max(1,W/120)), dir: 0 },
         stars: [],
         particles: [],
         caught: 0,
+        streak: 0,
+        longest: 0,
+        notice: '',
+        noticeUntil: 0,
         missed: 0,
         maxMissed: 5,
         spawnTimer: 0,
@@ -749,10 +1302,22 @@
         difficulty: 1,
         time: 0,
         gameOver: false,
-        lastStarX: Math.floor(W / 2),
         lastStarSlow: false,
         spaceMode: false,
         spaceTransition: 0,
+        dawn: 0,
+        impactTime: -30,
+        impactX: 0,
+        impactMiss: false,
+        practice: false,
+        collection: chart,
+        rounds: 0,
+        nextSky: 0,
+        awake: 0,
+        finale: false,
+        dust: [],
+        hole: null,
+        echoes: [],
         planets: [],
         planetTimer: 0,
         planetInterval: 90,
@@ -788,33 +1353,22 @@
       } else {
         const playerY = game.player.y + 4;
         const playerCx = game.player.x + 5;
-        const pSpeed = game.player.speed;
+        const pSpeed = game.player.speedX;
 
-        // Anchor to the soonest-arriving on-screen star
-        let anchorX = playerCx;
-        let anchorFrames = 0;
-        for (const s of game.stars) {
-          if (s.y < playerY) {
-            const framesLeft = (playerY - s.y) / s.speed;
-            if (anchorFrames === 0 || framesLeft < anchorFrames) {
-              anchorFrames = framesLeft;
-              anchorX = s.x + 2;
-            }
-          }
-        }
-
-        // Reachable range based on available movement time
-        const estSpeed = Math.min(0.35 * type.speedMult * d, 1.2);
-        const fallFrames = (playerY - size.spawnY) / estSpeed;
-        const availFrames = Math.max(0, fallFrames - anchorFrames);
-        const range = Math.max(15, Math.floor(availFrames * pSpeed * 0.75));
-
-        const minX = Math.max(4, anchorX - range);
-        const maxX = Math.min(W - 8, anchorX + range);
-        x = Math.floor(Math.random() * (maxX - minX)) + minX;
-        game.lastStarX = x; // keep for compatibility
+        // Keep ground stars in arrival order. Budget travel from the last
+        // scheduled catch, leaving a reaction margin between targets.
+        const previous = game.stars[game.stars.length - 1];
+        const previousTime = previous ? Math.max(0, (playerY - previous.y - 2) / previous.speed) : 0;
+        const anchor = previous ? previous.x + 2 : playerCx;
         y = size.spawnY;
-        speed = Math.max(0.35, Math.min((Math.random() * 0.3 + 0.2) * type.speedMult * d, 1.2));
+        const distance = playerY - y - 2;
+        const desiredSpeed = Math.min(1.2, (0.48 + Math.random() * 0.16) * type.speedMult * d);
+        const arrival = Math.max(distance / desiredSpeed, previousTime + 22);
+        speed = distance / arrival;
+        const range = game.time === 1 ? 12 : Math.floor((arrival - previousTime) * pSpeed * 0.75);
+        const left = Math.ceil(Math.max(5, anchor - range));
+        const right = Math.floor(Math.min(W - 6, anchor + range));
+        x = left + Math.floor(Math.random() * (right - left + 1)) - 2;
       }
 
       game.stars.push({
@@ -867,10 +1421,9 @@
         trailTimer: 0,
       });
       // Jitter next spawn interval
-      const intense = game.caught >= 150;
-      game.cometInterval = intense
-        ? 45 + Math.floor(Math.random() * 40)   // 45-85 frames
-        : 90 + Math.floor(Math.random() * 70);  // 90-160 frames
+      game.cometInterval = game.caught >= HOLE
+        ? 135 + Math.floor(Math.random() * 60)
+        : 90 + Math.floor(Math.random() * 70);
     }
 
     function spawnDebris(x, y, palette, count, baseVx, baseVy) {
@@ -892,6 +1445,19 @@
     function update() {
       if (game.gameOver) return;
       game.time++;
+      if (!game.spaceMode) game.dawn = Math.min(game.caught, game.dawn+0.04);
+      if (game.caught >= DEEP) {
+        for (const d of game.dust) {
+          d.x += d.vx;
+          d.y += d.vy;
+          d.life -= 0.035;
+        }
+        while (game.dust.length && game.dust[0].life <= 0) game.dust.shift();
+      }
+      if (game.finale) {
+        game.gameOver = game.time >= game.nextSky;
+        return;
+      }
 
       // Space mode transition countdown (no freeze — game keeps running)
       if (game.spaceTransition > 0) {
@@ -901,19 +1467,19 @@
       const timeSec = game.time / 60;
       game.difficulty = 1 + 0.8 / (1 + Math.exp(-(timeSec - 60) / 20));
       if (game.spaceMode) {
-        game.spawnInterval = 18; // faster, steady stream of stars
+        game.spawnInterval = 18 / Math.sqrt(Math.max(1,W/120));
       } else {
         game.spawnInterval = 25 + 55 / (1 + Math.exp((timeSec - 75) / 20));
       }
 
       game.spawnTimer++;
-      if (game.spawnTimer >= game.spawnInterval) {
+      if (game.time === 1 || game.spawnTimer >= game.spawnInterval) {
         game.spawnTimer = 0;
         spawnStar();
       }
 
-      // Spawn planets in space mode
-      if (game.spaceMode && game.caught >= 75) {
+      // Planets give way to the gravity well.
+      if (game.caught >= 75 && game.caught < HOLE) {
         game.planetTimer++;
         if (game.planetTimer >= game.planetInterval) {
           game.planetTimer = 0;
@@ -924,11 +1490,9 @@
       // Spawn comets in space mode after 75 catches
       if (game.spaceMode && game.caught >= 75) {
         game.cometTimer++;
-        const intense = game.caught >= 150;
         if (game.cometTimer >= game.cometInterval) {
           game.cometTimer = 0;
           spawnComet();
-          if (intense && Math.random() < 0.3) spawnComet();
         }
       }
 
@@ -945,13 +1509,13 @@
           const targetY = touchY - p.h / 2;
           const diffX = targetX - p.x;
           const diffY = targetY - p.y;
-          p.x += Math.sign(diffX) * Math.min(Math.abs(diffX), p.speed + 0.5);
+          p.x += Math.sign(diffX) * Math.min(Math.abs(diffX), p.speedX + 0.5);
           p.y += Math.sign(diffY) * Math.min(Math.abs(diffY), p.speed + 0.5);
           p.dir = Math.sign(diffX) || p.dir;
           moving = true;
         } else {
-          if (keys['ArrowLeft'] || keys['a']) { p.x -= p.speed; p.dir = -1; moving = true; }
-          if (keys['ArrowRight'] || keys['d']) { p.x += p.speed; p.dir = 1; moving = true; }
+          if (keys['ArrowLeft'] || keys['a']) { p.x -= p.speedX; p.dir = -1; moving = true; }
+          if (keys['ArrowRight'] || keys['d']) { p.x += p.speedX; p.dir = 1; moving = true; }
           if (keys['ArrowUp'] || keys['w']) { p.y -= p.speed; moving = true; }
           if (keys['ArrowDown'] || keys['s']) { p.y += p.speed; moving = true; }
         }
@@ -963,16 +1527,30 @@
         if (touchX !== null) {
           const target = touchX - p.w / 2;
           const diff = target - p.x;
-          p.x += Math.sign(diff) * Math.min(Math.abs(diff), p.speed + 0.5);
+          p.x += Math.sign(diff) * Math.min(Math.abs(diff), p.speedX + 0.5);
           p.dir = Math.sign(diff) || p.dir;
           moving = true;
         } else {
-          if (keys['ArrowLeft'] || keys['a']) { p.x -= p.speed; p.dir = -1; moving = true; }
-          if (keys['ArrowRight'] || keys['d']) { p.x += p.speed; p.dir = 1; moving = true; }
+          if (keys['ArrowLeft'] || keys['a']) { p.x -= p.speedX; p.dir = -1; moving = true; }
+          if (keys['ArrowRight'] || keys['d']) { p.x += p.speedX; p.dir = 1; moving = true; }
         }
         if (!moving) p.dir = 0;
         p.x = Math.max(0, Math.min(W - p.w, p.x));
       }
+
+      if (game.caught >= DEEP) {
+        if (moving && !reducedMotion.matches && (p.x !== prevPx || p.y !== prevPy)) {
+          game.dust.push({
+            x: prevPx+5, y: prevPy+6, vx: Math.random()*0.36-0.18,
+            vy: Math.random()*0.36-0.18, life: 1,
+            color: game.time%3 ? atmospheres[game.skyIndex+1].ink : COL
+          });
+        }
+        updateSky(p);
+        if (game.finale) return;
+      }
+      else if (game.caught >= HOLE) updateHole(p);
+      if (game.gameOver) return;
 
       // Conveyor belt: player's movement delta (for planets)
       const playerDx = p.x - prevPx;
@@ -990,6 +1568,19 @@
         const sy = s.y + 2;
         if (Math.abs(sx - px) < s.catchW && Math.abs(sy - py) < s.catchH) {
           game.caught++;
+          if (!game.spaceMode) {
+            game.impactTime = game.time;
+            game.impactX = Math.round(sx);
+            game.impactMiss = false;
+          }
+          if (game.caught === HOLE || game.caught === DEEP) enterLevel(game.caught);
+          game.streak++;
+          game.longest = Math.max(game.longest, game.streak);
+          if (!game.spaceMode && game.streak % 5 === 0) {
+            game.notice = game.missed ? 'LIFE UP' : `${game.streak} IN A ROW`;
+            game.noticeUntil = game.time + 65;
+            if (game.missed) game.missed--;
+          }
           playCatchSound(s.sizeIndex);
 
           for (let j = 0; j < 8; j++) {
@@ -999,9 +1590,12 @@
           game.stars.splice(i, 1);
 
           // Trigger space mode at 44 catches
-          if (game.caught === 44 && !game.spaceMode) {
+          if (game.caught === LAUNCH && !game.spaceMode) {
             game.spaceMode = true;
-            game.spaceTransition = 30; // ~0.5 second flash transition
+            game.notice = 'FLY IN ANY DIRECTION';
+            game.noticeUntil = game.time + 160;
+            game.dawn = LAUNCH;
+            game.spaceTransition = liftTicks;
             switchMusic(spaceBuffer);
           }
           continue;
@@ -1010,6 +1604,10 @@
         if (s.y > H + 6) {
           game.stars.splice(i, 1);
           if (!game.spaceMode) {
+            game.impactTime = game.time;
+            game.impactX = Math.round(sx);
+            game.impactMiss = true;
+            game.streak = 0;
             game.missed++;
             if (game.missed >= game.maxMissed) {
               game.gameOver = true;
@@ -1057,6 +1655,7 @@
         if (pl.x < p.x + p.w && pl.x + pl.w > p.x &&
             pl.y < p.y + p.h && pl.y + pl.h > p.y) {
           game.planets.splice(i, 1);
+          game.streak = 0;
           game.missed++;
           // Burst particles at planet center
           for (let j = 0; j < 10; j++) {
@@ -1110,6 +1709,7 @@
         if (cm.x < p.x + p.w && cm.x + 5 > p.x &&
             cm.y < p.y + p.h && cm.y + 5 > p.y) {
           game.comets.splice(i, 1);
+          game.streak = 0;
           game.missed++;
           for (let j = 0; j < 10; j++) {
             game.particles.push(new Particle(cm.x + 2, cm.y + 2));
@@ -1143,6 +1743,7 @@
         if (d.x < p.x + p.w && d.x + 3 > p.x &&
             d.y < p.y + p.h && d.y + 3 > p.y) {
           game.debris.splice(i, 1);
+          game.streak = 0;
           game.missed++;
           for (let j = 0; j < 6; j++) {
             game.particles.push(new Particle(d.x + 1, d.y + 1));
@@ -1165,15 +1766,63 @@
 
     }
 
+    // Keep the opening mostly black. A thin rim of light drops away at launch.
+    function drawHorizon() {
+      const progress = game.dawn / LAUNCH;
+      const lift = game.spaceMode ? 1-game.spaceTransition/liftTicks : 0;
+      const calm = reducedMotion.matches;
+      off.save();
+      off.globalAlpha = 1-ease(lift);
+      if (!calm && lift) off.translate(0,Math.round(H*lift*lift));
+      const floor = H-5;
+      const sky = off.createLinearGradient(0,H*0.52,0,floor);
+      sky.addColorStop(0,'#000000');
+      sky.addColorStop(0.75,'#050610');
+      sky.addColorStop(1,`rgb(${12+Math.round(progress*12)},${13+Math.round(progress*8)},${28+Math.round(progress*20)})`);
+      off.fillStyle = sky;
+      off.fillRect(0,0,W,floor);
+
+      // A small waxing moon is the only fixed object in the sky.
+      const mx = Math.round(W*0.76);
+      const my = Math.round(H*0.34);
+      const radius = 5;
+      off.fillStyle = '#626479';
+      for (let row=-radius; row<=radius; row++) {
+        const half = Math.round(Math.sqrt((radius+0.4)**2-row*row));
+        const edge = Math.round(half*(0.6-1.6*progress));
+        off.fillRect(mx+edge,my+row,half-edge+1,1);
+      }
+      off.fillStyle = '#27293c';
+      off.fillRect(0,floor,W,1);
+      off.restore();
+    }
+
+    function drawGroundEffects() {
+      const age = game.time-game.impactTime;
+      off.fillStyle = '#626479';
+      off.fillRect(Math.floor(game.player.x)+1,H-5,9,1);
+      if (age >= 25) return;
+      off.globalAlpha = 1-age/25;
+      off.fillStyle = game.impactMiss ? '#bd7c84' : '#e1d8af';
+      const reach = reducedMotion.matches ? 5 : age;
+      for (const dir of [-1,1]) off.fillRect(game.impactX+dir*reach-2,H-5,5,1);
+      off.globalAlpha = 1;
+    }
+
     function draw() {
       // Clear low-res canvas
       off.fillStyle = '#000';
       off.fillRect(0, 0, W, H);
 
+      if (game && (!game.spaceMode || game.spaceTransition)) drawHorizon();
+      if (game && game.hole) drawTunnel(game.hole);
+      if (game && game.caught >= DEEP) drawNebula();
+
       // Background twinkling dots
       const t = Date.now() / 1000;
       const inSpace = game && game.spaceMode;
       for (const d of bgDots) {
+        if (!inSpace && d.y > H-7) continue;
         // In space mode, scroll dots downward to convey flight
         if (inSpace) {
           d.y += d.speed * 0.3;
@@ -1181,20 +1830,11 @@
         }
         const twinkleSpeed = inSpace ? d.speed * 3 : d.speed;
         const alpha = 0.15 + 0.25 * Math.sin(t * twinkleSpeed + d.twinkle);
-        off.globalAlpha = alpha;
+        off.globalAlpha = Math.max(0, alpha);
         off.fillStyle = COL;
         off.fillRect(Math.floor(d.x), Math.floor(d.y), 1, 1);
       }
       off.globalAlpha = 1;
-
-      // Space mode transition: white flash that fades out
-      if (game && game.spaceTransition > 0) {
-        const t = game.spaceTransition / 30; // 1.0 → 0.0
-        off.globalAlpha = t * 0.6; // max 60% white, fading
-        off.fillStyle = '#fff';
-        off.fillRect(0, 0, W, H);
-        off.globalAlpha = 1;
-      }
 
       if (!game) {
         ctx.imageSmoothingEnabled = false;
@@ -1202,10 +1842,41 @@
         return;
       }
 
+      if (game.hole) {
+        if (!reducedMotion.matches) {
+          for (let i = 0; i < game.echoes.length-1; i += 3) {
+            const echo = game.echoes[i];
+            off.globalAlpha = 0.18 + i*0.045;
+            drawSprite(PLAYER_SPRITE, echo.x, echo.y, inkColors[(game.time + i*18) & 255]);
+          }
+          off.globalAlpha = 1;
+        }
+        drawHole(game.hole);
+      }
+      if (game.caught >= DEEP) {
+        drawDeepSpace();
+        if (game.finale) {
+          if (game.time < game.noticeUntil) drawText(game.notice, W/2-game.notice.length*2, HUD_Y+19, COL);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(offCanvas, 0, 0, canvas.width, canvas.height);
+          return;
+        }
+      }
+
       // Falling stars (animated between two frames, fast stars flicker 2x speed)
       for (const s of game.stars) {
         const rate = s.type === 'fast' ? 10 : 20;
         const frame = Math.floor(game.time / rate) % 2;
+        if (!game.spaceMode) {
+          const x = Math.floor(s.x+s.sprites[frame].length/2);
+          const y = Math.floor(s.y);
+          off.fillStyle = '#dbdffa';
+          for (let j=1; j<=4; j++) {
+            off.globalAlpha = (5-j)/14;
+            off.fillRect(x,y-j,1,1);
+          }
+          off.globalAlpha = 1;
+        }
         drawSprite(s.sprites[frame], s.x, s.y, s.color);
       }
 
@@ -1232,6 +1903,7 @@
       }
 
       // Player
+      if (!game.spaceMode) drawGroundEffects();
       drawSprite(PLAYER_SPRITE, game.player.x, game.player.y, COL);
 
       // Particles (white catch/collision bursts)
@@ -1239,14 +1911,40 @@
         pt.draw();
       }
 
+      const top = HUD_Y + (isIPad ? 5 : 2);
+      if (!game.spaceMode) {
+        const width = W - 4;
+        off.fillStyle = '#323251';
+        off.fillRect(2, top + 7, width, 1);
+        off.fillStyle = '#d6d7e6';
+        off.fillRect(2, top + 7, Math.round(width * game.caught / LAUNCH), 1);
+        drawText(`SPACE ${LAUNCH}`, 2, top + 10, '#9293a5');
+        for (let i = 0; i < 5; i++) {
+          off.fillStyle = i < game.streak % 5 ? '#d6d7e6' : '#424460';
+          off.fillRect(W - 5 - i * 5, top + 11, 3, 2);
+        }
+      }
+      if (game.spaceMode) {
+        const label = game.caught >= DEEP ? skies[game.skyIndex].name
+          : game.caught >= HOLE ? 'BLACK HOLE'
+          : game.caught >= 75 ? 'BELT' : 'ORBIT';
+        const target = game.caught >= DEEP ? game.rounds + ' FOUND'
+          : 'TO ' + (game.caught >= HOLE ? DEEP : game.caught >= 75 ? HOLE : 75);
+        drawText(label, 2, top + 9, game.hole ? '#ccc' : COL_DIM);
+        drawText(target, W - 1 - target.length * 4, top + 9, COL_DIM);
+      }
+      if (game.time < game.noticeUntil) {
+        drawText(game.notice, W / 2 - game.notice.length * 2, top + 19, COL);
+      }
+
       // HUD - Stars (top left)
-      drawText(`STARS ${game.caught}`, 2, isIPad ? 5 + HUD_Y : 2, COL);
+      drawText(`STARS ${game.caught}`, 2, top, COL);
 
       // HUD - Lives (top right, as small star sprites)
       const remaining = game.maxMissed - game.missed;
       for (let i = 0; i < game.maxMissed; i++) {
         off.globalAlpha = i < remaining ? 1 : 0.2;
-        drawSprite(LIFE_SPRITE, W - 5 - i * 5, isIPad ? 6 + HUD_Y : 3, COL);
+        drawSprite(LIFE_SPRITE, W - 5 - i * 5, top + 1, COL);
       }
       off.globalAlpha = 1;
 
@@ -1255,14 +1953,31 @@
       ctx.drawImage(offCanvas, 0, 0, canvas.width, canvas.height);
     }
 
-    function loop() {
-      update();
+    // Physics and spawn timers use 60 Hz ticks on every display.
+    const tick = 1000 / 60;
+    let lastFrame, elapsed;
+    function loop(now) {
+      elapsed += Math.min(100, Math.max(0, now - lastFrame));
+      lastFrame = now;
+      while (elapsed >= tick && !game.gameOver) {
+        update();
+        elapsed -= tick;
+      }
       draw();
 
       if (game && game.gameOver) {
+        if (game.finale) {
+          exitPractice.hidden = true;
+          if (!game.practice) recordRun();
+          overlay.classList.remove('hidden');
+          showStep('stepFinal');
+          document.getElementById('revealWish').focus({preventScroll: true});
+          return;
+        }
+        if (game.practice) return leavePractice();
         switchMusic(noiseBuffer);
         showStep('stepStats');
-        statsCaught.textContent = `STARS: ${game.caught}`;
+        recordRun();
         overlay.classList.remove('hidden');
         muteToggle.classList.remove('hidden');
         return;
@@ -1271,9 +1986,21 @@
       animFrame = requestAnimationFrame(loop);
     }
 
+    function recordRun() {
+      const record = game.caught > best;
+      if (record) {
+        best = game.caught;
+        try { localStorage.setItem(bestKey, String(best)); } catch {}
+        homeBest.textContent = `BEST ${best}`;
+      }
+      statsCaught.textContent = `${game.caught} STAR${game.caught === 1 ? '' : 'S'}`;
+      document.getElementById('summary').textContent =
+        `${record ? 'NEW BEST' : 'BEST'} ${best} · STREAK ${game.longest}`;
+    }
+
     // Overlay step helper
     function showStep(id) {
-      [stepStart, stepStats, stepWish, stepLeaderboard].forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.overlay-step').forEach(s => s.classList.remove('active'));
       document.getElementById(id).classList.add('active');
     }
 
@@ -1378,7 +2105,18 @@
     }
 
     // Start game
-    function startGame() {
+    const exitPractice = document.getElementById('exitPractice');
+    function leavePractice() {
+      cancelAnimationFrame(animFrame);
+      game = null;
+      exitPractice.hidden = true;
+      overlay.classList.remove('hidden');
+      muteToggle.classList.remove('hidden');
+      switchMusic(musicBuffer);
+      openChart();
+    }
+
+    function startGame(practiceLevel = 0) {
       if (audioCtx.state === 'suspended') audioCtx.resume();
       if (musicStarted) switchMusic(musicBuffer);
       else startMusic();
@@ -1389,20 +2127,63 @@
       catchWetGain.gain.value = 0.3;
       overlay.classList.add('hidden');
       muteToggle.classList.add('hidden');
+      releasePointer();
+      prepareField();
       game = initGame();
+      if (practiceLevel) {
+        game.practice = true;
+        game.collection = chart.slice();
+        game.spaceMode = true;
+        game.caught = practiceLevel;
+        enterLevel(practiceLevel);
+        exitPractice.hidden = false;
+        switchMusic(spaceBuffer);
+      }
       if (animFrame) cancelAnimationFrame(animFrame);
-      loop();
+      lastFrame = performance.now();
+      elapsed = tick;
+      loop(lastFrame);
     }
 
     // Button handlers
-    startBtn.addEventListener('click', startGame);
+    const guide = document.getElementById('guide');
+    const guideKey = 'fallingStars.guideSeen';
+    let seenGuide = false;
+    try { seenGuide = localStorage.getItem(guideKey) === '1'; } catch {}
+    startBtn.addEventListener('click', () => {
+      if (seenGuide) startGame();
+      else guide.showModal();
+    });
+    document.getElementById('beginBtn').addEventListener('click', () => {
+      guide.close();
+      seenGuide = true;
+      try { localStorage.setItem(guideKey, '1'); } catch {}
+      startGame();
+    });
+    document.getElementById('retryBtn').addEventListener('click', () => startGame());
+    chartBtn.addEventListener('click', openChart);
+    document.getElementById('chartHome').addEventListener('click', () => showStep('stepStart'));
+    document.getElementById('tryHole').addEventListener('click', () => startGame(HOLE));
+    document.getElementById('tryDeep').addEventListener('click', () => startGame(DEEP));
+    exitPractice.addEventListener('click', leavePractice);
+    if (location.hash === '#chart') openChart();
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#chart' && !overlay.classList.contains('hidden')) openChart();
+    });
 
-    document.getElementById('wishBtn').addEventListener('click', () => {
+    function openWish() {
+      muteToggle.classList.remove('hidden');
       if (musicBuffer) switchMusic(musicBuffer);
       showStep('stepWish');
       wishInput.value = '';
       wishInput.focus();
+    }
+    document.getElementById('wishBtn').addEventListener('click', openWish);
+    document.getElementById('revealWish').addEventListener('click', () => {
+      if (game.practice) leavePractice();
+      else openWish();
     });
+    document.getElementById('backToStats').addEventListener('click', () => showStep('stepStats'));
 
     document.getElementById('skipBtn').addEventListener('click', () => {
       showStep('stepStart');
@@ -1415,7 +2196,7 @@
       await renderLeaderboard();
     });
 
-    document.getElementById('playAgainBtn').addEventListener('click', startGame);
+    document.getElementById('playAgainBtn').addEventListener('click', () => startGame());
     document.getElementById('homeBtn').addEventListener('click', () => showStep('stepStart'));
 
     // Initial background render
